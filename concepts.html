@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concepts · LLM Research Journal</title>
+<meta name="description" content="The ideas behind each experiment, explained from first principles, with equations and original papers.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site-header"><div class="inner">
+  <a class="brand" href="index.html">LLM Research Journal<small>Capability-aware compression for local inference</small></a>
+  <nav>
+    <a href="index.html">Overview</a>
+    <a href="journal.html">Journal</a>
+    <a href="results.html">Results</a>
+    <a href="concepts.html" aria-current="page">Concepts</a>
+  </nav>
+</div></header>
+
+<main>
+  <h1>Concepts</h1>
+  <p class="lede">A study guide, built as the project goes. Each concept appears here after it has come up in a real experiment, so every entry ends with where it showed up in the results.</p>
+
+  <div class="prose">
+  <p class="muted small">Each entry has four parts: the idea in plain words, the math, where it showed up in this project, and the original sources. Sources are papers, textbooks or official documentation; nothing is cited that hasn't been checked.</p>
+
+  <h2 style="margin-top:24px">Contents</h2>
+  <!-- Keep this list in sync with the concept sections below. Group by topic; add new groups as phases progress. -->
+  <p class="block-label muted small" style="margin:0 0 4px;font-weight:600">How a language model generates text</p>
+  <ol class="toc">
+    <li><a href="#prefill-decode">Prefill vs decode</a></li>
+    <li><a href="#kv-cache">The KV cache</a></li>
+    <li><a href="#gqa">Grouped-query attention</a></li>
+    <li><a href="#greedy-decoding">Greedy decoding</a></li>
+  </ol>
+  <p class="block-label muted small" style="margin:12px 0 4px;font-weight:600">Numbers and hardware</p>
+  <ol class="toc" start="5">
+    <li><a href="#dtypes">Data types: fp32, fp16, bf16</a></li>
+    <li><a href="#native-emulated">Native vs emulated arithmetic</a></li>
+    <li><a href="#memory-compute-bound">Memory-bound vs compute-bound</a></li>
+    <li><a href="#bandwidth">Memory bandwidth</a></li>
+    <li><a href="#hybrid-cores">P-cores, E-cores and thread scaling</a></li>
+    <li><a href="#virtual-memory">Virtual memory and the commit limit</a></li>
+  </ol>
+  <p class="block-label muted small" style="margin:12px 0 4px;font-weight:600">Doing research</p>
+  <ol class="toc" start="11">
+    <li><a href="#method">Experimental method</a></li>
+  </ol>
+
+  <!-- ============ CONCEPT TEMPLATE ============
+  <section class="concept" id="SLUG">
+    <p class="muted small"><span class="tag">Topic</span> First used: DATE</p>
+    <h2>N. Title</h2>
+    <p class="block-label">In plain words</p> ...
+    <p class="block-label">The math</p> ...   (inline \( \), display \[ \])
+    <p class="block-label">Where it showed up</p> ... link to results/journal
+    <p class="block-label">Read more</p> <ul class="refs"><li>Authors (year). <a href="URL">Title</a>. Venue.</li></ul>
+  </section>
+  ============================================ -->
+
+  <section class="concept" id="prefill-decode">
+    <p class="muted small"><span class="tag">Generation</span> First used: 12 Dec 2026</p>
+    <h2>1. Prefill vs decode</h2>
+    <p class="block-label">In plain words</p>
+    <p>A language model generates text in two very different phases. In <strong>prefill</strong>, it reads the whole prompt at once: all prompt tokens pass through the network together, in parallel. In <strong>decode</strong>, it produces the answer one token at a time, and each new token needs a full pass through the network that depends on the token before it.</p>
+    <p>Prefill decides the <em>time to first token</em> (TTFT): how long you wait before anything appears. Decode decides the <em>tokens per second</em>: how fast the answer streams after that. The two phases stress the hardware in opposite ways, so a change that helps one can hurt the other.</p>
+    <p class="block-label">The math</p>
+    <p>For a model with \(P\) parameters, a forward pass over \(n\) tokens costs about</p>
+    \[ \text{FLOPs} \approx 2 P n \]
+    <p>(one multiply and one add per weight per token), plus attention terms that grow with sequence length. Prefill does all \(n\) prompt tokens in one pass, as matrix × matrix products. Decode does \(n = 1\) per pass, as matrix × vector products, yet must still read all \(P\) weights from memory each time. That asymmetry is the subject of <a href="#memory-compute-bound">concept 7</a>.</p>
+    <p>How it was measured here:</p>
+    \[ \text{TTFT} = T(\text{max\_new\_tokens}=1), \qquad \text{decode rate} = \frac{N-1}{T_N - \text{TTFT}} \]
+    <p>where \(T_N\) is the wall-clock time to generate \(N\) tokens. Subtracting TTFT removes the prefill cost so the rate reflects decoding alone.</p>
+    <p class="block-label">Where it showed up</p>
+    <p>On <a href="results.html#baseline-qwen05">Baseline 1</a>, bf16 had the worst TTFT (4.27 s) but the best decode speed (21 tok/s). One number alone would have hidden that the two phases behave differently.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Pope, Douglas, Chowdhery, Devlin, Bradbury, Levskaya, Heek, Xiao, Agrawal, Dean (2023). <a href="https://arxiv.org/abs/2211.05102">Efficiently Scaling Transformer Inference</a>. MLSys 2023. The clearest analysis of prefill vs decode costs.</li>
+      <li>Vaswani et al. (2017). <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a>. NeurIPS 2017. The Transformer itself.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="kv-cache">
+    <p class="muted small"><span class="tag">Generation</span> First used: 12 Dec 2026</p>
+    <h2>2. The KV cache</h2>
+    <p class="block-label">In plain words</p>
+    <p>In attention, each new token looks back at every earlier token through that token's <em>key</em> and <em>value</em> vectors. Those vectors never change once computed, so instead of recomputing them for the whole sequence at every step, the model stores them: the KV cache. This is what makes decode cost one token's worth of work per step instead of the whole sequence's. The price is memory that grows with every token.</p>
+    <p class="block-label">The math</p>
+    <p>Per token, each layer stores one key and one value vector for each key/value head:</p>
+    \[ \text{KV bytes per token} = 2 \times L \times H_{kv} \times d_{head} \times b \]
+    <p>with \(L\) layers, \(H_{kv}\) key/value heads, head dimension \(d_{head}\), and \(b\) bytes per number. The factor 2 is for K and V. Total cache = that × sequence length × batch size.</p>
+    <p>For Qwen2.5-0.5B: \(L = 24\), \(H_{kv} = 2\), \(d_{head} = 896 / 14 = 64\):</p>
+    \[ 2 \times 24 \times 2 \times 64 \times 2\,\text{bytes} = 12{,}288 \text{ bytes} = 12 \text{ KiB per token (bf16)} \]
+    <p class="block-label">Where it showed up</p>
+    <p>A run holds 256 + 128 = 384 tokens, so the cache is about 4.5 MiB in bf16 and 9 MiB in fp32. The measured extra RAM during generation was 21 MB and 39 MB: the cache is a modest part, and both numbers roughly double with the data type, as the formula predicts. For this small model at short lengths the cache is tiny next to the weights; for long contexts or large batches it can become the dominant cost.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Pope et al. (2023). <a href="https://arxiv.org/abs/2211.05102">Efficiently Scaling Transformer Inference</a>. MLSys 2023. Section on KV cache memory.</li>
+      <li>Kwon, Li, Zhuang, Sheng, Zheng, Yu, Gonzalez, Zhang, Stoica (2023). <a href="https://arxiv.org/abs/2309.06180">Efficient Memory Management for Large Language Model Serving with PagedAttention</a>. SOSP 2023. Why KV cache memory is the bottleneck in serving.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="gqa">
+    <p class="muted small"><span class="tag">Architecture</span> First used: 12 Dec 2026</p>
+    <h2>3. Grouped-query attention (GQA)</h2>
+    <p class="block-label">In plain words</p>
+    <p>Standard multi-head attention gives every attention head its own queries, keys and values. GQA keeps many query heads but lets a <em>group</em> of them share one key/value head. Since the KV cache stores only keys and values, fewer K/V heads means a proportionally smaller cache and less memory traffic during decode, at a small cost in quality. Multi-query attention (MQA) is the extreme case: one K/V head shared by all query heads.</p>
+    <p class="block-label">The math</p>
+    <p>With \(H_q\) query heads and \(H_{kv}\) key/value heads, each group of \(g = H_q / H_{kv}\) query heads attends using the same \(K, V\). For head \(i\) in group \(j\):</p>
+    \[ \text{head}_i = \text{softmax}\!\left(\frac{Q_i K_j^\top}{\sqrt{d_{head}}}\right) V_j \]
+    <p>The KV cache shrinks by a factor of \(H_q / H_{kv}\) compared with full multi-head attention.</p>
+    <p class="block-label">Where it showed up</p>
+    <p>Qwen2.5-0.5B has 14 query heads and only 2 K/V heads, so its cache is 7× smaller than it would be with full multi-head attention: 12 KiB per token instead of 84 KiB in bf16.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Ainslie, Lee-Thorp, de Jong, Zemlyanskiy, Lebrón, Sanghai (2023). <a href="https://aclanthology.org/2023.emnlp-main.298">GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints</a>. EMNLP 2023. (<a href="https://arxiv.org/abs/2305.13245">arXiv</a>)</li>
+      <li>Shazeer (2019). <a href="https://arxiv.org/abs/1911.02150">Fast Transformer Decoding: One Write-Head is All You Need</a>. arXiv. Introduces multi-query attention.</li>
+      <li>Qwen Team (2024). <a href="https://arxiv.org/abs/2412.15115">Qwen2.5 Technical Report</a>. arXiv. The model used in Baseline 1.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="greedy-decoding">
+    <p class="muted small"><span class="tag">Generation</span> First used: 12 Dec 2026</p>
+    <h2>4. Greedy decoding</h2>
+    <p class="block-label">In plain words</p>
+    <p>At each step the model outputs a probability for every token in its vocabulary. Greedy decoding always picks the single most likely one. It is deterministic: the same prompt gives the same output every time. That makes it ideal for benchmarking, because randomness in the text cannot leak into the timing or the scores. For open-ended writing it tends to be repetitive, which is why chat applications usually sample instead.</p>
+    <p class="block-label">The math</p>
+    \[ x_{t+1} = \arg\max_{v \in \mathcal{V}} \; p_\theta(v \mid x_1, \dots, x_t) \]
+    <p>Sampling instead draws \(x_{t+1} \sim p_\theta(\cdot \mid x_{\le t})\), often after reshaping the distribution with a temperature or keeping only the top tokens (top-k, nucleus/top-p).</p>
+    <p class="block-label">Where it showed up</p>
+    <p>All benchmark runs use greedy decoding and force exactly 128 new tokens, so every configuration does identical work and the timings are comparable.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Holtzman, Buys, Du, Forbes, Choi (2020). <a href="https://arxiv.org/abs/1904.09751">The Curious Case of Neural Text Degeneration</a>. ICLR 2020. Why greedy and beam search text degenerates, and nucleus sampling.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="dtypes">
+    <p class="muted small"><span class="tag">Numbers</span> First used: 12 Dec 2026</p>
+    <h2>5. Data types: fp32, fp16, bf16</h2>
+    <p class="block-label">In plain words</p>
+    <p>Every weight is stored as a floating-point number, which has three parts: a sign, an exponent (sets the scale, so it controls the <em>range</em>) and a mantissa (the significant digits, so it controls the <em>precision</em>). Fewer bits per number means less memory and less data to move, at the cost of range or precision.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Format</th><th class="num">Bits</th><th class="num">Exponent</th><th class="num">Mantissa</th><th>Trade-off</th></tr></thead>
+      <tbody>
+        <tr><td>fp32</td><td class="num">32</td><td class="num">8</td><td class="num">23</td><td>Wide range, high precision</td></tr>
+        <tr><td>fp16</td><td class="num">16</td><td class="num">5</td><td class="num">10</td><td>More precision, narrow range (max ≈ 65,504)</td></tr>
+        <tr><td>bf16</td><td class="num">16</td><td class="num">8</td><td class="num">7</td><td>Same range as fp32, low precision</td></tr>
+      </tbody>
+    </table></div>
+    <p>bf16 is literally the top 16 bits of an fp32 number, so converting between them is cheap and overflow is rare. That is why it became the standard for training and storing LLMs.</p>
+    <p class="block-label">The math</p>
+    <p>A normal floating-point number stores a sign bit \(s\), an exponent field \(e\) and an \(M\)-bit mantissa field \(m\) (read as an integer). With exponent bias \(B\) (127 for fp32 and bf16, 15 for fp16) it represents</p>
+    \[ x = (-1)^{s} \times \left(1 + \frac{m}{2^{M}}\right) \times 2^{\,e - B} \]
+    <p>The relative spacing between neighbouring numbers (machine epsilon) is \(2^{-M}\): about \(1.2\times10^{-7}\) for fp32, \(9.8\times10^{-4}\) for fp16 and \(7.8\times10^{-3}\) for bf16. Model memory follows directly:</p>
+    \[ \text{weight memory} = P \times \text{bytes per parameter} \]
+    <p class="block-label">Where it showed up</p>
+    <p>494M parameters × 2 bytes = 988 MB (942 MiB) in bf16; × 4 bytes ≈ 1.98 GB in fp32. The measured RAM after loading, 951 MB and 1,908 MB, matched. This formula is also the starting point for quantization: INT8 is 1 byte per weight and INT4 is half a byte, plus a little extra for scale factors.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Goldberg (1991). <a href="https://doi.org/10.1145/103162.103163">What Every Computer Scientist Should Know About Floating-Point Arithmetic</a>. ACM Computing Surveys 23(1).</li>
+      <li>Kalamkar et al. (2019). <a href="https://arxiv.org/abs/1905.12322">A Study of BFLOAT16 for Deep Learning Training</a>. arXiv.</li>
+      <li>Micikevicius et al. (2018). <a href="https://arxiv.org/abs/1710.03740">Mixed Precision Training</a>. ICLR 2018.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="native-emulated">
+    <p class="muted small"><span class="tag">Hardware</span> First used: 12 Dec 2026</p>
+    <h2>6. Native vs emulated arithmetic</h2>
+    <p class="block-label">In plain words</p>
+    <p>A data type is only fast if the processor has instructions that compute with it directly. When it doesn't, software must convert each number to a type the hardware does support (here, fp32), compute, and often convert back. That extra work can cost more than the smaller format saves. "Smaller" and "faster" are not the same thing; the format has to match the hardware.</p>
+    <p>On x86 CPUs, native bf16 math arrived with the AVX512-BF16 instructions and Intel AMX (Advanced Matrix Extensions), found on recent server chips. The 12th-generation laptop i7-12650H has neither (it does not support AVX-512 at all), so PyTorch falls back to slower conversion paths for bf16.</p>
+    <p class="block-label">The math</p>
+    <p>A simple cost model for one operation in an emulated format:</p>
+    \[ t_{\text{emulated}} \approx t_{\text{load}}(\text{small}) + t_{\text{convert}} + t_{\text{compute}}(\text{fp32}) + t_{\text{convert back}} \]
+    <p>The load is cheaper than fp32, but the compute is the same and the conversions are extra. Whether it wins depends on whether loads (memory) or compute dominate, which is <a href="#memory-compute-bound">concept 7</a>.</p>
+    <p class="block-label">Where it showed up</p>
+    <p>bf16 prefill took 4.27 s against 0.52 s for fp32, about 8× slower. Back-of-envelope, that is roughly 43 GFLOP/s achieved in bf16 against roughly 350 GFLOP/s in fp32 on the same cores.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Intel. <a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel 64 and IA-32 Architectures Software Developer's Manuals</a>. Lists which instruction sets (AVX2, AVX-VNNI, AVX512-BF16, AMX) each processor family supports.</li>
+      <li>Kalamkar et al. (2019). <a href="https://arxiv.org/abs/1905.12322">A Study of BFLOAT16 for Deep Learning Training</a>. Discusses hardware support for bf16.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="memory-compute-bound">
+    <p class="muted small"><span class="tag">Hardware</span> First used: 12 Dec 2026</p>
+    <h2>7. Memory-bound vs compute-bound, and arithmetic intensity</h2>
+    <p class="block-label">In plain words</p>
+    <p>Every computation needs two things: data brought in from memory, and arithmetic done on it. Whichever takes longer sets the speed. If the processor sits waiting for data, the work is <strong>memory-bound</strong> and only moving fewer bytes helps. If the data arrives faster than it can be processed, the work is <strong>compute-bound</strong> and only faster arithmetic helps.</p>
+    <p>The deciding quantity is <strong>arithmetic intensity</strong>: how many operations are done per byte moved. Decode multiplies each weight by a single token's vector, then throws it away: very low intensity, so memory-bound. Prefill reuses each weight across all prompt tokens: high intensity, so compute-bound.</p>
+    <p class="block-label">The math</p>
+    \[ I = \frac{\text{FLOPs}}{\text{bytes moved}} \]
+    <p>For a matrix–vector product with fp32 weights, each 4-byte weight takes part in 2 FLOPs, so \(I \approx 0.5\) FLOP/byte. With \(n\) tokens sharing the same weights, \(I \approx 2n / b\): for 256 tokens in fp32 that is about 128 FLOP/byte.</p>
+    <p>The <strong>roofline model</strong> combines this with the machine's limits:</p>
+    \[ \text{attainable FLOP/s} = \min\big(\text{peak FLOP/s},\; I \times \text{peak bandwidth}\big) \]
+    <p>The crossover \(I^* = \text{peak FLOP/s} / \text{peak bandwidth}\) is the ridge point. Below it you are memory-bound; above it, compute-bound. As a rough estimate for this laptop (about 6 P-cores × ~4 GHz × 32 fp32 FLOPs per cycle with AVX2 fused multiply-add ≈ 770 GFLOP/s, over 51.2 GB/s), the ridge is around 15 FLOP/byte. Decode (0.5) sits far below it; prefill (128) sits far above it.</p>
+    <p class="block-label">Where it showed up</p>
+    <p>This one model explains both halves of Baseline 1. Prefill is compute-bound, so bf16's slow emulated arithmetic made it 8× slower. Decode is memory-bound, so bf16's halved bytes made it faster, though not 2× faster (see <a href="#bandwidth">concept 8</a>). It also predicts what quantization can achieve on a CPU: INT4 weights should help decode a lot and prefill little.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Williams, Waterman, Patterson (2009). <a href="https://doi.org/10.1145/1498765.1498785">Roofline: An Insightful Visual Performance Model for Multicore Architectures</a>. Communications of the ACM 52(4). (<a href="https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.pdf">free technical report</a>)</li>
+      <li>Pope et al. (2023). <a href="https://arxiv.org/abs/2211.05102">Efficiently Scaling Transformer Inference</a>. MLSys 2023. Applies this analysis to LLM inference.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="bandwidth">
+    <p class="muted small"><span class="tag">Hardware</span> First used: 12 Dec 2026</p>
+    <h2>8. Memory bandwidth</h2>
+    <p class="block-label">In plain words</p>
+    <p>Bandwidth is how many bytes per second can flow between RAM and the processor. For memory-bound work like decoding, it is the speed limit: to generate one token the CPU must stream every weight through, so the best possible decode speed is bandwidth divided by model size. Real programs reach only part of the theoretical peak, and how much they reach depends on how well the code is written.</p>
+    <p class="block-label">The math</p>
+    <p>Theoretical peak for DDR memory:</p>
+    \[ BW_{peak} = \text{channels} \times \text{bus width (bytes)} \times \text{transfer rate} = 2 \times 8 \times 3.2\times10^{9} = 51.2 \text{ GB/s} \]
+    <p>Upper bound on decode speed, and the effective bandwidth actually achieved:</p>
+    \[ \text{tok/s} \le \frac{BW}{\text{model bytes}}, \qquad BW_{\text{eff}} \approx \text{tok/s} \times \text{model bytes} \]
+    <p class="block-label">Where it showed up</p>
+    <p>fp32: 1.976 GB × 16.49 tok/s ≈ 32.6 GB/s, about 64% of peak, close to what memory benchmarks typically reach on desktop systems. bf16: 0.988 GB × 21.04 tok/s ≈ 20.8 GB/s, only about 41%. Halving the bytes did not halve the time, because the bf16 code path could not keep the memory bus busy. The ceiling for bf16 at 32 GB/s would be about 33 tok/s.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>McCalpin. <a href="https://www.cs.virginia.edu/stream/">STREAM: Sustainable Memory Bandwidth in High Performance Computers</a>. The standard benchmark for measured (not theoretical) bandwidth.</li>
+      <li>Williams, Waterman, Patterson (2009). <a href="https://doi.org/10.1145/1498765.1498785">Roofline</a>. CACM.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="hybrid-cores">
+    <p class="muted small"><span class="tag">Hardware</span> First used: 12 Dec 2026</p>
+    <h2>9. P-cores, E-cores and thread scaling</h2>
+    <p class="block-label">In plain words</p>
+    <p>Recent Intel laptop chips mix two kinds of core: fast <strong>performance cores</strong> (P-cores) and smaller, slower <strong>efficiency cores</strong> (E-cores). The i7-12650H has 6 P-cores (with two threads each) and 4 E-cores. A matrix multiplication split evenly across threads finishes only when the slowest thread finishes, so adding E-cores to a team of P-cores can make every step wait on the slowest member. And once the work is memory-bound, more cores cannot help anyway: they all share the same memory bus.</p>
+    <p class="block-label">The math</p>
+    <p>Amdahl's law bounds the speedup from \(N\) equal cores when a fraction \(f\) of the work is parallel:</p>
+    \[ S(N) = \frac{1}{(1 - f) + f/N} \]
+    <p>With unequal cores and an even split, a synchronized step takes as long as the slowest share: \(t_{step} = \max_i (w / N \cdot 1/s_i)\), where \(s_i\) is core \(i\)'s speed. If an E-core runs at half a P-core's speed, adding it slows the step down unless the work is divided unevenly.</p>
+    <p class="block-label">Where it showed up</p>
+    <p>Going from 6 to 10 threads made decode 3% slower and time to first token 21% slower. Decode was already near the bandwidth limit, and prefill paid for waiting on E-cores. The default is now 6 threads.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Amdahl (1967). <a href="https://doi.org/10.1145/1465482.1465560">Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities</a>. AFIPS Spring Joint Computer Conference.</li>
+      <li>Hill, Marty (2008). <a href="https://research.cs.wisc.edu/multifacet/papers/ieeecomputer08_amdahl_multicore.pdf">Amdahl's Law in the Multicore Era</a>. IEEE Computer 41(7). Covers asymmetric (big/little) cores.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="virtual-memory">
+    <p class="muted small"><span class="tag">Systems</span> First used: 12 Dec 2026</p>
+    <h2>10. Virtual memory, the page file and the commit limit</h2>
+    <p class="block-label">In plain words</p>
+    <p>Programs don't use physical RAM directly; they use virtual memory that the operating system maps onto RAM or, when RAM runs short, onto a file on disk (on Windows, the page file). When a program asks for memory, Windows promises it, or "commits" it, only if it can guarantee backing for it somewhere. The total it can ever promise is the <strong>commit limit</strong>: physical RAM plus page file size. Hit it and allocations fail, even if a lot of RAM looks free.</p>
+    <p class="block-label">The math</p>
+    \[ \text{commit limit} \approx \text{physical RAM} + \text{page file size} \]
+    <p>An allocation succeeds only if \(\text{commit charge} + \text{request} \le \text{commit limit}\).</p>
+    <p class="block-label">Where it showed up</p>
+    <p>The first model download crashed with an out-of-memory error. With about 11 GB in use at idle, commit charge was 16.0 GB against a 17.7 GB limit. Moving a larger page file to the E: drive raised the limit to 32.7 GB and fixed it. Loading models also briefly needs extra memory beyond the final weights, so headroom matters.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Microsoft. <a href="https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/introduction-to-the-page-file">Introduction to the page file</a>. Microsoft Learn.</li>
+      <li>Russinovich (2008). <a href="https://learn.microsoft.com/en-us/archive/blogs/markrussinovich/pushing-the-limits-of-windows-virtual-memory">Pushing the Limits of Windows: Virtual Memory</a>. Explains commit charge and the commit limit.</li>
+      <li>Denning (1970). <a href="https://doi.org/10.1145/356571.356573">Virtual Memory</a>. ACM Computing Surveys 2(3). The classic survey.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="method">
+    <p class="muted small"><span class="tag">Research</span> First used: 12 Dec 2026</p>
+    <h2>11. Experimental method</h2>
+    <p class="block-label">In plain words</p>
+    <ul>
+      <li><strong>Hypothesis, prediction, test.</strong> Write down what you expect and why <em>before</em> running. A surprise is only visible if a prediction existed.</li>
+      <li><strong>Warm-up.</strong> The first run pays one-off costs (loading code, filling caches, allocating buffers). Discard it.</li>
+      <li><strong>Repeated trials.</strong> Timings vary run to run. Report the mean and the standard deviation over several runs, so readers can tell a real difference from noise.</li>
+      <li><strong>Controlled variables.</strong> Change one thing at a time (data type, thread count) and hold everything else fixed: same prompt, same output length, same decoding.</li>
+      <li><strong>Reproducibility.</strong> Record everything needed to rerun: code version (git commit), library versions, hardware, settings, seed.</li>
+    </ul>
+    <p class="block-label">The math</p>
+    <p>For \(k\) runs with times \(t_1, \dots, t_k\):</p>
+    \[ \bar t = \frac{1}{k}\sum_{i=1}^{k} t_i, \qquad s = \sqrt{\frac{1}{k-1}\sum_{i=1}^{k} (t_i - \bar t)^2} \]
+    <p>The standard error of the mean is \(s / \sqrt{k}\). Two configurations whose means differ by much less than their spreads cannot be told apart with confidence.</p>
+    <p class="block-label">Where it showed up</p>
+    <p>Baseline 1 used 1 warm-up and 5 measured runs and reports mean ± std. The prediction that bf16 would decode about 2× faster was wrong, and that wrong prediction is what led to the bandwidth analysis. One weakness: the runs weren't tied to a git commit, which is now fixed for future runs.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Hoefler, Belli (2015). <a href="https://evaluate.inf.usi.ch/node/366">Scientific Benchmarking of Parallel Computing Systems: Twelve Ways to Tell the Masses when Reporting Performance Results</a>. SC15.</li>
+      <li>Bouthillier et al. (2021). <a href="https://arxiv.org/abs/2103.03098">Accounting for Variance in Machine Learning Benchmarks</a>. MLSys 2021.</li>
+      <li>Pineau et al. (2021). <a href="https://arxiv.org/abs/2003.12206">Improving Reproducibility in Machine Learning Research</a>. JMLR 22.</li>
+    </ul>
+  </section>
+
+  </div>
+</main>
+
+<footer class="site-footer"><div class="inner">
+  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 12 December 2026
+</div></footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script defer src="assets/site.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+</body>
+</html>
