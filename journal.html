@@ -27,6 +27,48 @@
 
   <!-- NEW ENTRIES GO HERE, newest first. Copy the <article> block below as a template. -->
 
+  <article class="entry" id="2026-12-21">
+    <div class="entry-meta">21 December 2026 · <span class="tag">Phase 1</span></div>
+    <h2>A quality baseline for each capability</h2>
+
+    <h3>Code repository</h3>
+    <p>The experiment code now has its own public repository: <a href="https://github.com/SaiSwaroopIITBHU/capability-aware-compression">capability-aware-compression</a>. It holds the speed harness from 12 December, the evaluation scripts, a Colab notebook for HumanEval, and every raw results file behind the numbers below. Every run since then records the git commit it ran from, and the evaluation script refuses to start with uncommitted changes.</p>
+
+    <h3>What was measured</h3>
+    <p>Milestone 1b: the quality of the uncompressed model, split by capability, so later compression runs have something to be compared against. Model: Qwen2.5-0.5B-Instruct in fp32, pinned to one model revision, seed 0, 6 threads. Most tasks ran through EleutherAI's <a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a> (v0.4.13) on the laptop CPU. HumanEval runs code that the model writes, so it ran on a Colab T4 GPU instead of the laptop. WikiText-2 perplexity uses our own sliding-window script.</p>
+
+    <h3>Prediction</h3>
+    <p>No numeric prediction was written down before these runs. That is a gap in method, and the INT8 runs will start with a written prediction.</p>
+
+    <h3>What happened</h3>
+    <p>Full table and chart on the <a href="results.html#capability-baseline-qwen05">results page</a>.</p>
+    <ul>
+      <li><strong>Science reasoning:</strong> ARC-Challenge 36.5% (<a href="concepts.html#loglik-mc">acc_norm</a>). <strong>Common sense:</strong> HellaSwag 49.0%. Both zero-shot.</li>
+      <li><strong>Knowledge:</strong> five MMLU subjects, 5-shot, range from 34.0% (high school mathematics) to 55.5% (clinical knowledge).</li>
+      <li><strong>Maths:</strong> GSM8K 38.0% with flexible answer extraction, but only 10.5% with strict matching.</li>
+      <li><strong>Instruction following:</strong> IFEval 20.0% prompt-level strict, 22.0% loose.</li>
+      <li><strong>Code:</strong> HumanEval <a href="concepts.html#pass-at-k">pass@1</a> 26.2% (164 problems).</li>
+      <li><strong>Language modelling:</strong> WikiText-2 <a href="concepts.html#perplexity">perplexity</a> 13.65.</li>
+    </ul>
+
+    <h3>Observations</h3>
+    <ul>
+      <li><strong>Maths knowledge lags factual knowledge.</strong> MMLU high school mathematics scored 34.0%, only 9 points above the 25% you would get by guessing among four answers. The factual subjects scored about 50% or more. The profile is uneven before any compression, which is the reason to track capabilities separately.</li>
+      <li><strong>The GSM8K gap is about format, not maths.</strong> Strict matching accepts only answers written as <code>#### number</code>, as in the few-shot examples. Flexible extraction takes the last number in the answer. The 27.5-point gap means the model often reaches the right number but doesn't write it in the expected format. Flexible extraction is the better measure of maths ability here.</li>
+      <li><strong>The answer limit mattered.</strong> A first GSM8K run with a 256-token answer limit cut off 48 of 200 answers mid-solution. The 512-token run is the official one; the first is kept as superseded.</li>
+      <li><strong>200 questions give wide error bars.</strong> With \(n = 200\) and scores near 50%, the <a href="concepts.html#stderr-ci">standard error</a> is about 3.5 points, so a 95% confidence interval is about ±7 points. Later comparisons between compressed and uncompressed models will need the full test sets, or paired tests on the same questions, to detect a few points of damage.</li>
+      <li><strong>Instruction following is the weakest capability.</strong> Only 1 in 5 IFEval prompts had every instruction followed under strict checking.</li>
+    </ul>
+
+    <h3>Caveats</h3>
+    <p>Apart from HumanEval and WikiText-2, every task used only the first 200 questions, so these scores are for comparisons within this project, not with published leaderboards. Few-shot count and chat template differ between tasks (see the <a href="results.html#capability-baseline-qwen05">table</a>); changing either changes the score, so they will stay fixed for all compressed models. ARC and HellaSwag were each run twice with identical scores; the reruns, which saved the model's answers, are the official ones.</p>
+
+    <h3>Next</h3>
+    <p>Phase 2 begins: INT8 weight quantization written from scratch, then compared on speed, memory and this same capability table.</p>
+
+    <p class="concept-links muted">Concepts used: <a href="concepts.html#loglik-mc">log-likelihood multiple choice</a> · <a href="concepts.html#stderr-ci">standard error and confidence intervals</a> · <a href="concepts.html#perplexity">sliding-window perplexity</a> · <a href="concepts.html#pass-at-k">pass@k</a> · <a href="concepts.html#ifeval">IFEval strict vs loose</a> · <a href="concepts.html#fewshot-chat">few-shot prompts and chat templates</a> · <a href="concepts.html#method">experimental method</a></p>
+  </article>
+
   <article class="entry" id="2026-12-12">
     <div class="entry-meta">12 December 2026 · <span class="tag">Phase 0</span><span class="tag">Phase 1</span></div>
     <h2>Setting up, and the first CPU baseline</h2>
@@ -67,7 +109,7 @@
 </main>
 
 <footer class="site-footer"><div class="inner">
-  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 12 December 2026
+  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 21 December 2026
 </div></footer>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>

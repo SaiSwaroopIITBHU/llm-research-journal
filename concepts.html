@@ -48,6 +48,15 @@
   <ol class="toc" start="11">
     <li><a href="#method">Experimental method</a></li>
   </ol>
+  <p class="block-label muted small" style="margin:12px 0 4px;font-weight:600">Measuring quality</p>
+  <ol class="toc" start="12">
+    <li><a href="#loglik-mc">Log-likelihood multiple choice: acc vs acc_norm</a></li>
+    <li><a href="#stderr-ci">Standard error and confidence intervals at small n</a></li>
+    <li><a href="#perplexity">Perplexity with a sliding window</a></li>
+    <li><a href="#pass-at-k">pass@k and HumanEval</a></li>
+    <li><a href="#ifeval">IFEval: strict vs loose</a></li>
+    <li><a href="#fewshot-chat">Few-shot vs zero-shot, and chat templates</a></li>
+  </ol>
 
   <!-- ============ CONCEPT TEMPLATE ============
   <section class="concept" id="SLUG">
@@ -286,11 +295,133 @@
     </ul>
   </section>
 
+  <section class="concept" id="loglik-mc">
+    <p class="muted small"><span class="tag">Evaluation</span> First used: 21 Dec 2026</p>
+    <h2>12. Log-likelihood multiple choice: acc vs acc_norm</h2>
+    <p class="block-label">In plain words</p>
+    <p>For multiple-choice benchmarks such as ARC, HellaSwag and MMLU, the model is not asked to write an answer. Instead, the harness appends each answer option to the question and asks the model how probable that continuation is. The option with the highest probability is taken as the model's choice. No text is generated, so the score doesn't depend on how the model phrases things.</p>
+    <p>The catch is that a longer answer is a product of more probabilities, each below 1, so it gets a lower total probability just for being long. <code>acc</code> uses the raw total and so favours short options. <code>acc_norm</code> divides by the option's length first, which removes most of that bias.</p>
+    <p class="block-label">The math</p>
+    <p>For a context \(c\) and options \(a^{(1)}, \dots, a^{(K)}\), where option \(i\) has tokens \(a^{(i)}_1, \dots, a^{(i)}_{T_i}\):</p>
+    \[ \ell_i = \sum_{t=1}^{T_i} \log p_\theta\!\left(a^{(i)}_t \mid c,\, a^{(i)}_{<t}\right) \]
+    \[ \text{acc: } \hat\imath = \arg\max_i \ell_i, \qquad \text{acc\_norm: } \hat\imath = \arg\max_i \frac{\ell_i}{\text{chars}(a^{(i)})} \]
+    <p>lm-evaluation-harness normalises by the number of characters in the option's text rather than by tokens, so the measure doesn't depend on the tokenizer. Accuracy is the fraction of questions where \(\hat\imath\) is the correct option. With \(K\) options, random guessing scores \(1/K\).</p>
+    <p class="block-label">Where it showed up</p>
+    <p>On <a href="results.html#capability-baseline-qwen05">Baseline 2</a>, length normalisation raised ARC-Challenge from 32.5% to 36.5% and HellaSwag from 42.5% to 49.0%. HellaSwag's options are long sentence endings, so the length bias matters more there. MMLU's options are short, and it is reported with plain <code>acc</code>.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Gao et al. (EleutherAI). <a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a>. GitHub. The evaluation framework used here (version 0.4.13).</li>
+      <li>Biderman et al. (2024). <a href="https://arxiv.org/abs/2405.14782">Lessons from the Trenches on Reproducible Evaluation of Language Models</a>. arXiv. Written by the harness maintainers; covers log-likelihood scoring and its pitfalls.</li>
+      <li>Clark, Cowhey, Etzioni, Khot, Sabharwal, Schoenick, Tafjord (2018). <a href="https://arxiv.org/abs/1803.05457">Think you have Solved Question Answering? Try ARC, the AI2 Reasoning Challenge</a>. arXiv.</li>
+      <li>Zellers, Holtzman, Bisk, Farhadi, Choi (2019). <a href="https://arxiv.org/abs/1905.07830">HellaSwag: Can a Machine Really Finish Your Sentence?</a> ACL 2019.</li>
+      <li>Hendrycks, Burns, Basart, Zou, Mazeika, Song, Steinhardt (2021). <a href="https://arxiv.org/abs/2009.03300">Measuring Massive Multitask Language Understanding</a>. ICLR 2021. MMLU.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="stderr-ci">
+    <p class="muted small"><span class="tag">Statistics</span> First used: 21 Dec 2026</p>
+    <h2>13. Standard error and confidence intervals at small n</h2>
+    <p class="block-label">In plain words</p>
+    <p>A benchmark score is an estimate. If the model had been given a different 200 questions from the same pool, it would have scored a bit differently. The <strong>standard error</strong> says how much the score would typically move from one such sample to another, and a <strong>95% confidence interval</strong> is roughly the score ± 2 standard errors. With only 200 questions, that interval is wide: about ±7 points.</p>
+    <p>That matters for compression. If an INT8 model scores 3 points below the original on 200 questions, the drop could easily be noise. Two ways to see smaller effects: use more questions, or compare the two models <em>on the same questions</em> (a paired test), which cancels out how hard each question is.</p>
+    <p class="block-label">The math</p>
+    <p>Each question is a pass/fail trial. With accuracy \(\hat p\) on \(n\) questions, the harness reports</p>
+    \[ \mathrm{SE}(\hat p) = \sqrt{\frac{\hat p (1-\hat p)}{n-1}}, \qquad \text{95\% CI} \approx \hat p \pm 1.96\,\mathrm{SE} \]
+    <p>At \(\hat p = 0.5,\ n = 200\): \(\mathrm{SE} \approx 0.035\), so the interval is about ±6.9 points. Halving the interval needs four times as many questions.</p>
+    <p>For two models A and B scored independently, \(\mathrm{SE}(\hat p_A - \hat p_B) = \sqrt{\mathrm{SE}_A^2 + \mathrm{SE}_B^2} \approx 5\) points here, so a difference needs to be about 10 points to be clearly real. On the same questions, only the questions where the two models disagree carry information. If \(b\) questions are right only for A and \(c\) only for B, McNemar's test uses</p>
+    \[ \chi^2 = \frac{(b - c)^2}{b + c} \]
+    <p>which is far more sensitive when the two models mostly agree, as a model and its compressed copy should.</p>
+    <p class="block-label">Where it showed up</p>
+    <p>Every score in <a href="results.html#capability-baseline-qwen05">Baseline 2</a> has a standard error of 2.2 to 3.5 points. MMLU high school mathematics at 34.0 ± 3.4% has an interval of roughly 27 to 41%: above the 25% chance level, but not by much. The harness saves each answer, so paired tests between compressed and uncompressed models are possible.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Miller (2024). <a href="https://arxiv.org/abs/2411.00640">Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations</a>. arXiv. Standard errors, clustering and paired comparisons for LLM benchmarks.</li>
+      <li>Dror, Baumer, Shlomov, Reichart (2018). <a href="https://aclanthology.org/P18-1128/">The Hitchhiker's Guide to Testing Statistical Significance in Natural Language Processing</a>. ACL 2018.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="perplexity">
+    <p class="muted small"><span class="tag">Evaluation</span> First used: 21 Dec 2026</p>
+    <h2>14. Perplexity with a sliding window</h2>
+    <p class="block-label">In plain words</p>
+    <p>Perplexity measures how surprised a model is by real text. It is the exponential of the average loss per token, and can be read as "the model is, on average, as uncertain as if it were choosing uniformly among this many tokens". Lower is better. It needs no prompts or answer parsing, so it is the most common quick check that compression hasn't damaged a model.</p>
+    <p>A long document doesn't fit in one forward pass, so it is cut into windows. Cutting it into separate pieces would make the first tokens of each piece be predicted with almost no context, which inflates perplexity. A <strong>sliding window</strong> overlaps the windows and only scores the tokens in the new part of each window, so every token is scored once and most tokens have plenty of context.</p>
+    <p class="block-label">The math</p>
+    \[ \mathrm{PPL} = \exp\!\left( -\frac{1}{N} \sum_{t=1}^{N} \log p_\theta(x_t \mid x_{\text{window}(t)}) \right) \]
+    <p>With window length \(L\) and stride \(S\), window \(k\) covers tokens \([kS,\ kS + L)\), but only its last \(S\) tokens (all \(L\) for the first window) count towards the sum. Every scored token, after the first window, sees at least \(L - S\) tokens of context.</p>
+    <p>Perplexity depends on the tokenizer: a model with a different vocabulary splits text into a different number of tokens. Only compare models that share a tokenizer.</p>
+    <p class="block-label">Where it showed up</p>
+    <p><a href="results.html#capability-baseline-qwen05">Baseline 2</a>: WikiText-2 raw test split, \(L = 1024\), \(S = 512\), 584 windows, 299,077 tokens scored. Mean loss 2.614 nats per token, so \(\mathrm{PPL} = e^{2.614} \approx 13.65\). Every compressed version of this model uses the same tokenizer, so this number is a fair reference.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Hugging Face. <a href="https://huggingface.co/docs/transformers/perplexity">Perplexity of fixed-length models</a>. Transformers documentation. The sliding-window method with diagrams.</li>
+      <li>Merity, Xiong, Bradbury, Socher (2017). <a href="https://arxiv.org/abs/1609.07843">Pointer Sentinel Mixture Models</a>. ICLR 2017. Introduces the WikiText datasets.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="pass-at-k">
+    <p class="muted small"><span class="tag">Evaluation</span> First used: 21 Dec 2026</p>
+    <h2>15. pass@k and HumanEval</h2>
+    <p class="block-label">In plain words</p>
+    <p>For code, matching text against a reference answer doesn't work: there are many correct programs. HumanEval instead gives the model 164 Python function signatures with docstrings, runs the code the model writes against hidden unit tests, and counts a problem as solved if all tests pass. <strong>pass@k</strong> is the probability that at least one of \(k\) attempts passes. pass@1 is the plain success rate for a single attempt.</p>
+    <p>Because the benchmark runs code that the model wrote, it should run in an isolated environment, not on a personal machine.</p>
+    <p class="block-label">The math</p>
+    <p>Sampling \(n \ge k\) attempts per problem, of which \(c\) pass, the unbiased estimator from the HumanEval paper is</p>
+    \[ \text{pass@}k = \mathbb{E}_{\text{problems}}\!\left[ 1 - \frac{\binom{n-c}{k}}{\binom{n}{k}} \right] \]
+    <p>With greedy decoding there is one deterministic attempt per problem (\(n = k = 1\)), and pass@1 is simply the fraction of problems solved.</p>
+    <p class="block-label">Where it showed up</p>
+    <p><a href="results.html#capability-baseline-qwen05">Baseline 2</a>: greedy pass@1 of 26.2% on all 164 problems (43 solved), standard error 3.4 points. It ran on a Colab T4 to keep execution of model-written code off the laptop.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Chen et al. (2021). <a href="https://arxiv.org/abs/2107.03374">Evaluating Large Language Models Trained on Code</a>. arXiv. Introduces HumanEval and the pass@k estimator.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="ifeval">
+    <p class="muted small"><span class="tag">Evaluation</span> First used: 21 Dec 2026</p>
+    <h2>16. IFEval: strict vs loose</h2>
+    <p class="block-label">In plain words</p>
+    <p>IFEval tests whether a model follows instructions that a program can check, such as "answer in fewer than 100 words", "use no commas" or "wrap the whole response in JSON". Each prompt contains one or more such instructions. Because a script does the checking, no human or judge model is needed.</p>
+    <p>Two choices give four numbers. <strong>Prompt-level</strong> counts a prompt as passed only if every instruction in it was followed; <strong>instruction-level</strong> counts each instruction separately. <strong>Strict</strong> checks the response exactly as written; <strong>loose</strong> also tries simple variants of the response (for example with markdown asterisks removed, or the first or last line dropped) and passes if any variant complies. Loose forgives harmless wrapping such as "Sure, here it is:".</p>
+    <p class="block-label">The math</p>
+    <p>For prompts \(j = 1..n\), each with instructions \(I_j\), and a check \(f(\text{response}, i) \in \{0, 1\}\):</p>
+    \[ \text{prompt-level} = \frac{1}{n}\sum_j \prod_{i \in I_j} f(r_j, i), \qquad \text{instruction-level} = \frac{\sum_j \sum_{i \in I_j} f(r_j, i)}{\sum_j |I_j|} \]
+    <p>Loose replaces \(f(r, i)\) with \(\max_{r' \in \text{variants}(r)} f(r', i)\), so loose is always at least strict.</p>
+    <p class="block-label">Where it showed up</p>
+    <p><a href="results.html#capability-baseline-qwen05">Baseline 2</a>, 200 prompts: prompt-level 20.0% strict and 22.0% loose; instruction-level 33.0% strict and 35.2% loose. The small strict-to-loose gap means formatting wrappers are not the main problem: the model mostly fails the instructions themselves. It is the weakest capability measured so far.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Zhou, Lu, Mishra, Brahma, Basu, Luan, Zhou, Hou (2023). <a href="https://arxiv.org/abs/2311.07911">Instruction-Following Evaluation for Large Language Models</a>. arXiv.</li>
+    </ul>
+  </section>
+
+  <section class="concept" id="fewshot-chat">
+    <p class="muted small"><span class="tag">Evaluation</span> First used: 21 Dec 2026</p>
+    <h2>17. Few-shot vs zero-shot, and chat templates</h2>
+    <p class="block-label">In plain words</p>
+    <p><strong>Zero-shot</strong> means the model sees only the question. <strong>Few-shot</strong> (here 5-shot) means a few solved examples are put in the prompt first, which shows the model the task and the expected answer format without any training. Few-shot learning from examples in the prompt was the central finding of the GPT-3 paper.</p>
+    <p>An instruction-tuned model such as Qwen2.5-Instruct was trained on conversations wrapped in special tokens that mark who is speaking (for Qwen, markers such as <code>&lt;|im_start|&gt;user</code> and <code>&lt;|im_end|&gt;</code>). A <strong>chat template</strong> wraps the prompt in that same format. Generative tasks, where the model writes a free-form reply, usually do better with it; log-likelihood tasks are usually run as plain text.</p>
+    <p>Both choices change scores, sometimes by many points. Scores are only comparable when the number of shots and the template are the same.</p>
+    <p class="block-label">The math</p>
+    <p>With \(k\) demonstrations \((q_1, a_1), \dots, (q_k, a_k)\) and a test question \(q\), the model is scored on</p>
+    \[ p_\theta\big(a \mid T(q_1, a_1, \dots, q_k, a_k, q)\big) \]
+    <p>where \(T\) is the formatting: plain concatenation, or the chat template. Nothing about \(\theta\) changes; only the conditioning text does.</p>
+    <p class="block-label">Where it showed up</p>
+    <p><a href="results.html#capability-baseline-qwen05">Baseline 2</a>: ARC and HellaSwag ran zero-shot without the template; MMLU 5-shot without it; GSM8K 5-shot with it; IFEval zero-shot with it. GSM8K's gap between flexible (38.0%) and strict (10.5%) matching shows the format effect directly: the model often finds the right number but doesn't copy the <code>#### number</code> format of the examples. These settings stay fixed for every compressed model.</p>
+    <p class="block-label">Read more</p>
+    <ul class="refs">
+      <li>Brown et al. (2020). <a href="https://arxiv.org/abs/2005.14165">Language Models are Few-Shot Learners</a>. NeurIPS 2020.</li>
+      <li>Cobbe, Kosaraju, Bavarian, Chen, Jun, Kaiser, Plappert, Tworek, Hilton, Nakano, Hesse, Schulman (2021). <a href="https://arxiv.org/abs/2110.14168">Training Verifiers to Solve Math Word Problems</a>. arXiv. Introduces GSM8K.</li>
+      <li>Hugging Face. <a href="https://huggingface.co/docs/transformers/chat_templating">Chat templates</a>. Transformers documentation.</li>
+      <li>Gao et al. (EleutherAI). <a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a>. GitHub. The evaluation framework used here (version 0.4.13).</li>
+    </ul>
+  </section>
+
   </div>
 </main>
 
 <footer class="site-footer"><div class="inner">
-  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 12 December 2026
+  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 21 December 2026
 </div></footer>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>

@@ -4,7 +4,7 @@ The public progress site for **Capability-Aware Compression of Large Language Mo
 
 Live site: https://saiswaroopiitbhu.github.io/llm-research-journal/
 
-The experiment code lives elsewhere; this repository holds only the website.
+The experiment code and raw results live in [capability-aware-compression](https://github.com/SaiSwaroopIITBHU/capability-aware-compression); this repository holds only the website. Numbers on the site must come from that repository's results files.
 
 ## Structure
 

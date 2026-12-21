@@ -32,26 +32,26 @@
 
   <div class="prose">
     <p>Most compression papers report one aggregate number, such as perplexity or an average benchmark score. This project asks a narrower question: <em>when a model is quantized, pruned or distilled, do some capabilities (multi-step math, code, instruction following) break before others?</em> If they do, compression could be steered to protect what a user actually needs.</p>
-    <p>Everything here is measured on one ordinary laptop, changed one variable at a time, and reported with its uncertainty, including the results that were surprising or unflattering. Heavier GPU work (distillation, GPTQ calibration, larger benchmarks) runs on Colab.</p>
+    <p>The experiment code and every raw results file are public in the <a href="https://github.com/SaiSwaroopIITBHU/capability-aware-compression">capability-aware-compression</a> repository. Everything here is measured on one ordinary laptop, changed one variable at a time, and reported with its uncertainty, including the results that were surprising or unflattering. Heavier GPU work (distillation, GPTQ calibration, larger benchmarks) runs on Colab.</p>
   </div>
 
   <h2>Current status</h2>
   <div class="grid-2">
     <div class="card">
-      <p class="status wip">Phase 1 · Baseline</p>
-      <p style="margin:0">Benchmark harness built and the first CPU baseline measured for Qwen2.5-0.5B-Instruct in fp32 and bf16. Next: quality evaluation on the baseline before any compression.</p>
+      <p class="status done">Phase 1 · Baseline complete</p>
+      <p style="margin:0">Speed, memory and quality by capability are all measured for uncompressed Qwen2.5-0.5B-Instruct. Code and raw results: <a href="https://github.com/SaiSwaroopIITBHU/capability-aware-compression">capability-aware-compression</a>. Next: INT8 quantization written from scratch.</p>
     </div>
     <div class="card">
       <p class="status done">Latest finding</p>
-      <p style="margin:0">On this CPU, bf16 is <strong>8× slower</strong> to the first token than fp32 and only 28% faster per generated token, because the processor has no native bf16 arithmetic. <a href="results.html">See the results →</a></p>
+      <p style="margin:0">The baseline is uneven: 48 to 55.5% on factual MMLU subjects but 34% on MMLU maths (25% is chance), and only 20% on instruction following (IFEval, strict). <a href="results.html#capability-baseline-qwen05">See the results →</a></p>
     </div>
   </div>
 
   <h2>Roadmap</h2>
   <ul class="roadmap">
     <li><span class="status done">Done</span><div><div class="title">Phase 0 · Feasibility</div><span class="muted">Hardware audit, model and tool choices, memory and storage setup.</span></div></li>
-    <li><span class="status wip">In progress</span><div><div class="title">Phase 1 · Experimental baseline</div><span class="muted">Reproducible harness measuring size, RAM, peak memory, time to first token, decode speed and task quality.</span></div></li>
-    <li><span class="status todo">Planned</span><div><div class="title">Phase 2 · Compression experiments</div><span class="muted">Quantization first (INT8, INT4, GPTQ/AWQ-style methods), then pruning and distillation, one variable at a time.</span></div></li>
+    <li><span class="status done">Done</span><div><div class="title">Phase 1 · Experimental baseline</div><span class="muted">Reproducible harness measuring size, RAM, peak memory, time to first token, decode speed and task quality.</span></div></li>
+    <li><span class="status todo">Next</span><div><div class="title">Phase 2 · Compression experiments</div><span class="muted">Quantization first (INT8, INT4, GPTQ/AWQ-style methods), then pruning and distillation, one variable at a time.</span></div></li>
     <li><span class="status todo">Planned</span><div><div class="title">Phase 3 · Capability-aware evaluation</div><span class="muted">Separate scores for math, coding, knowledge, instruction following, language understanding and multi-step reasoning.</span></div></li>
     <li><span class="status todo">Planned</span><div><div class="title">Phase 4 · Research contribution</div><span class="muted">Turn an observed gap into a testable hypothesis, with proper baselines and a check against prior work.</span></div></li>
     <li><span class="status todo">Planned</span><div><div class="title">Phase 5 · Deliverables</div><span class="muted">Reproducible code, comparison reports, memory-versus-quality plots, a technical report, and a manuscript if the findings justify one.</span></div></li>
@@ -80,7 +80,7 @@
 </main>
 
 <footer class="site-footer"><div class="inner">
-  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 12 December 2026
+  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 21 December 2026
 </div></footer>
 </body>
 </html>

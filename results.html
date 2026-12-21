@@ -21,9 +21,69 @@
 
 <main>
   <h1>Results</h1>
-  <p class="lede">Every number here comes from a logged run. Means are over 5 measured runs after 1 warm-up, shown as mean ± standard deviation.</p>
+  <p class="lede">Every number here comes from a logged run. Raw files are in the <a href="https://github.com/SaiSwaroopIITBHU/capability-aware-compression">experiment repository</a>. Speed results are means over 5 measured runs after 1 warm-up, shown as mean ± standard deviation; quality results show the standard error.</p>
 
   <!-- Each experiment is a <section>. To add one, copy a section, give its table a new id, and point the charts at it. -->
+
+  <section id="capability-baseline-qwen05">
+    <h2>Baseline 2 · Quality by capability, Qwen2.5-0.5B-Instruct</h2>
+    <p class="muted small">21 December 2026 · Phase 1 · <a href="journal.html#2026-12-21">journal entry</a> · <a href="https://github.com/SaiSwaroopIITBHU/capability-aware-compression/tree/main/results/baseline">raw results</a></p>
+
+    <div class="card" style="margin-bottom:20px">
+      <dl class="facts small">
+        <dt>Model</dt><dd><code>Qwen/Qwen2.5-0.5B-Instruct</code>, revision <code>7ae5576</code>, fp32, uncompressed</dd>
+        <dt>Harness</dt><dd>EleutherAI <a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a> 0.4.13, batch size 1, seed 0. WikiText-2 with our own <a href="concepts.html#perplexity">sliding-window script</a>.</dd>
+        <dt>Sample size</dt><dd>First 200 questions of each task (each MMLU subject separately); HumanEval all 164 problems; WikiText-2 the full raw test split</dd>
+        <dt>Machine</dt><dd>Laptop CPU, 6 threads, for everything except HumanEval, which ran on a Colab Tesla T4 because it executes model-written code</dd>
+        <dt>Generation</dt><dd>GSM8K: up to 512 new tokens, greedy. IFEval and HumanEval: greedy.</dd>
+      </dl>
+    </div>
+
+    <div class="table-wrap">
+      <table id="t-capability-qwen05">
+        <thead><tr>
+          <th data-key="config">Benchmark</th>
+          <th data-key="capability">Capability</th>
+          <th data-key="metric">Metric</th>
+          <th class="num" data-key="score">Score (%)</th>
+          <th class="num" data-key="stderr">Std. error</th>
+          <th class="num" data-key="n">n</th>
+          <th class="num" data-key="shots">Shots</th>
+          <th data-key="chat">Chat template</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>ARC-Challenge</td><td>Science reasoning</td><td><code>acc_norm</code></td><td class="num">36.5</td><td class="num">3.4</td><td class="num">200</td><td class="num">0</td><td>no</td></tr>
+          <tr><td>HellaSwag</td><td>Common sense</td><td><code>acc_norm</code></td><td class="num">49.0</td><td class="num">3.5</td><td class="num">200</td><td class="num">0</td><td>no</td></tr>
+          <tr><td>MMLU clinical</td><td>Knowledge</td><td>clinical knowledge, <code>acc</code></td><td class="num">55.5</td><td class="num">3.5</td><td class="num">200</td><td class="num">5</td><td>no</td></tr>
+          <tr><td>MMLU biology</td><td>Knowledge</td><td>high school biology, <code>acc</code></td><td class="num">54.0</td><td class="num">3.5</td><td class="num">200</td><td class="num">5</td><td>no</td></tr>
+          <tr><td>MMLU philosophy</td><td>Knowledge</td><td>philosophy, <code>acc</code></td><td class="num">50.5</td><td class="num">3.5</td><td class="num">200</td><td class="num">5</td><td>no</td></tr>
+          <tr><td>MMLU macroecon.</td><td>Knowledge</td><td>high school macroeconomics, <code>acc</code></td><td class="num">48.0</td><td class="num">3.5</td><td class="num">200</td><td class="num">5</td><td>no</td></tr>
+          <tr><td>MMLU maths</td><td>Knowledge</td><td>high school mathematics, <code>acc</code></td><td class="num">34.0</td><td class="num">3.4</td><td class="num">200</td><td class="num">5</td><td>no</td></tr>
+          <tr><td>GSM8K flexible</td><td>Maths</td><td><code>flexible-extract</code></td><td class="num">38.0</td><td class="num">3.4</td><td class="num">200</td><td class="num">5</td><td>yes</td></tr>
+          <tr><td>GSM8K strict</td><td>Maths</td><td><code>strict-match</code></td><td class="num">10.5</td><td class="num">2.2</td><td class="num">200</td><td class="num">5</td><td>yes</td></tr>
+          <tr><td>IFEval loose</td><td>Instruction following</td><td>prompt-level loose</td><td class="num">22.0</td><td class="num">2.9</td><td class="num">200</td><td class="num">0</td><td>yes</td></tr>
+          <tr><td>IFEval strict</td><td>Instruction following</td><td>prompt-level strict</td><td class="num">20.0</td><td class="num">2.8</td><td class="num">200</td><td class="num">0</td><td>yes</td></tr>
+          <tr><td>HumanEval</td><td>Code</td><td>pass@1, greedy</td><td class="num">26.2</td><td class="num">3.4</td><td class="num">164</td><td class="num">0</td><td>no</td></tr>
+          <tr data-chart="skip"><td>WikiText-2</td><td>Language modelling</td><td>perplexity (lower is better)</td><td class="num">13.65</td><td class="num">n/a</td><td class="num">299,077 tokens</td><td class="num">n/a</td><td>no</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="charts">
+      <div class="chart" data-table="t-capability-qwen05" data-key="score" data-unit="%" data-title="Score by benchmark" data-sub="Percent correct. Higher is better. The 95% interval is about ±7 points for n = 200. Perplexity is in the table only."></div>
+    </div>
+
+    <h3>What the numbers say</h3>
+    <div class="prose">
+      <p><strong>1. The capabilities are uneven before any compression.</strong> ARC-Challenge, HellaSwag and MMLU all have four answer choices, so guessing scores 25%. The factual MMLU subjects (clinical knowledge, biology, philosophy, macroeconomics) reach 48 to 55.5%; high school mathematics reaches only 34.0%, with a 95% interval of roughly 27 to 41%. Compression will be judged against this profile, not against a single average.</p>
+      <p><strong>2. GSM8K strict vs flexible is a formatting gap.</strong> 38.0% of answers end with the right number (flexible extraction), but only 10.5% use the exact <code>#### number</code> format of the few-shot examples (strict match). An earlier run with a 256-token answer limit cut off 48 of 200 answers, so it was replaced by this 512-token run.</p>
+      <p><strong>3. Instruction following is the weakest area.</strong> On IFEval, 20.0% of prompts had all their instructions followed (strict). Counted per instruction instead of per prompt, 33.0% (strict) and 35.2% (loose) of individual instructions were followed. <a href="concepts.html#ifeval">Strict vs loose</a> explains the difference.</p>
+      <p><strong>4. Normalising by length matters for multiple choice.</strong> Without length normalisation (<code>acc</code>), ARC-Challenge is 32.5% and HellaSwag 42.5%; with it (<code>acc_norm</code>), 36.5% and 49.0%. <a href="concepts.html#loglik-mc">Log-likelihood scoring</a> explains why.</p>
+      <p><strong>5. These error bars are wide.</strong> A standard error of about 3.5 points means two models must differ by roughly 10 points before an unpaired comparison of two 200-question runs is convincing. For compression, full test sets or <a href="concepts.html#stderr-ci">paired tests</a> on the same questions will be needed.</p>
+      <p><strong>6. Perplexity 13.65</strong> is the reference for language modelling (mean loss 2.614 nats per token, 584 windows of 1,024 tokens with stride 512). It only compares models that share a tokenizer, which every compressed variant of this model will.</p>
+      <p class="muted small">Reproducibility: every run records its git commit and the exact lm-eval arguments in a <code>run_info</code> file next to the results. Superseded runs are kept in <code>results/superseded/</code>.</p>
+    </div>
+  </section>
 
   <section id="baseline-qwen05">
     <h2>Baseline 1 · Qwen2.5-0.5B-Instruct on CPU</h2>
@@ -80,7 +140,7 @@
 </main>
 
 <footer class="site-footer"><div class="inner">
-  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 12 December 2026
+  Research by Sai Swaroop · Written and maintained with Claude as a research assistant · Last updated 21 December 2026
 </div></footer>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
